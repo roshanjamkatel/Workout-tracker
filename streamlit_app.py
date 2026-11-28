@@ -35,12 +35,29 @@ init_db()
 
 # Render login page if not authenticated
 if not is_authenticated():
-    render_login_page()
+    try:
+        render_login_page()
+    except Exception as e:
+        st.error(f"❌ Login page error: {str(e)}")
+        import traceback
+        st.error(traceback.format_exc())
     st.stop()
 
 # User is authenticated - render main app
-user = get_current_user()
-user_id = get_current_user_id()
+try:
+    user = get_current_user()
+    user_id = get_current_user_id()
+
+    # Safety check: if user object is None or incomplete, force a fresh load
+    if not user or not user_id:
+        st.error("❌ Session error. Please log in again.")
+        logout()
+        st.rerun()
+except Exception as e:
+    st.error(f"❌ Authentication error: {str(e)}")
+    import traceback
+    st.error(traceback.format_exc())
+    st.stop()
 
 # Sidebar
 st.sidebar.markdown(f"### 👤 {user.get('name', 'User')}")
@@ -56,11 +73,21 @@ nav_pages = {
     "⚙️ Settings": "settings",
 }
 
-page = st.sidebar.radio("Navigation", list(nav_pages.keys()))
-render_logout_button()
+# Check for navigation override
+if "nav_override" in st.session_state and st.session_state.nav_override:
+    current_page = st.session_state.nav_override
+    st.session_state.nav_override = None
+    # Determine which radio option corresponds to this page
+    for label, page_id in nav_pages.items():
+        if page_id == current_page:
+            page = label
+            break
+else:
+    page = st.sidebar.radio("Navigation", list(nav_pages.keys()))
+    # Route to pages
+    current_page = nav_pages[page]
 
-# Route to pages
-current_page = nav_pages[page]
+render_logout_button()
 
 # ============================================================================
 # DASHBOARD PAGE
@@ -83,7 +110,8 @@ if current_page == "dashboard":
             else:
                 st.markdown("No active plan selected")
                 if st.button("Set Up Plan", key="setup_btn"):
-                    st.switch_page("pages/plans.py")
+                    st.session_state.nav_override = "plans"
+                    st.rerun()
 
     with col2:
         with st.container(border=True):

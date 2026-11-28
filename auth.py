@@ -1,37 +1,25 @@
-"""Authentication via Google / Apple using Streamlit's native OIDC (st.login)."""
+"""Simple two-user (Roshan / Anuja) login."""
 
 import streamlit as st
 
-PROVIDERS = {"google": "Google", "apple": "Apple"}
-
-
-def _configured_providers():
-    try:
-        auth_cfg = st.secrets.get("auth", {})
-    except Exception:
-        return []
-    return [p for p in PROVIDERS if p in auth_cfg]
+USERS = ["Roshan", "Anuja"]
 
 
 def initialize_session():
-    """Initialize session state variables and sync with the OIDC login."""
+    """Initialize session state variables."""
     for key, default in (("user", None), ("user_id", None), ("authenticated", False)):
         if key not in st.session_state:
             st.session_state[key] = default
 
-    if getattr(st.user, "is_logged_in", False) and not st.session_state.authenticated:
-        from database import get_user, update_user
 
-        provider = st.user.get("iss", "oidc")
-        subject = st.user.get("sub")
-        if not subject:
-            return
-        user = get_user(f"{provider}|{subject}")
-        if user:
-            update_user(user["id"], st.user.get("email"), st.user.get("name"))
-            st.session_state.user = get_user(f"{provider}|{subject}")
-            st.session_state.user_id = user["id"]
-            st.session_state.authenticated = True
+def _login_as(name: str):
+    from database import get_user, update_user
+
+    user = get_user(f"user|{name.lower()}")
+    update_user(user["id"], None, name)
+    st.session_state.user = get_user(f"user|{name.lower()}")
+    st.session_state.user_id = user["id"]
+    st.session_state.authenticated = True
 
 
 def logout():
@@ -39,8 +27,6 @@ def logout():
     st.session_state.authenticated = False
     st.session_state.user = None
     st.session_state.user_id = None
-    if getattr(st.user, "is_logged_in", False):
-        st.logout()
 
 
 def is_authenticated() -> bool:
@@ -63,24 +49,17 @@ def get_current_user_id() -> int:
 
 
 def render_login_page() -> bool:
-    """Render the login page with Google / Apple sign-in buttons."""
+    """Render the login page with a button per user."""
     col1, col2, col3 = st.columns([1, 2, 1])
 
     with col2:
         st.markdown("## 💪 Workout Tracker")
         st.markdown("### Sign in")
 
-        providers = _configured_providers()
-        if providers:
-            for p in providers:
-                if st.button(f"Continue with {PROVIDERS[p]}", key=f"login_{p}", use_container_width=True):
-                    st.login(p)
-        else:
-            st.warning(
-                "No login provider configured. Add `[auth]` settings for "
-                "`google` and/or `apple` to `.streamlit/secrets.toml` "
-                "(see DEPLOYMENT.md)."
-            )
+        for name in USERS:
+            if st.button(f"Continue as {name}", key=f"login_{name}", use_container_width=True):
+                _login_as(name)
+                st.rerun()
 
         st.markdown("---")
         st.markdown(

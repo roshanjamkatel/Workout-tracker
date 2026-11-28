@@ -11,6 +11,7 @@ from database import (
     get_active_plan,
     get_all_plans,
     save_workout_plan,
+    activate_plan,
     log_workout,
     get_workout_logs,
     log_progress_metric,
@@ -19,6 +20,7 @@ from database import (
 from auth import initialize_session, render_login_page, is_authenticated, get_current_user, get_current_user_id, render_logout_button, logout
 from workout_plans import SAMPLE_PLANS
 from plan_schedule import build_schedule, current_day_number, get_start_date
+from schedule_ui import render_schedule
 
 # Configure page
 st.set_page_config(
@@ -51,6 +53,27 @@ st.markdown(
     .md-chip { display: inline-block; padding: 2px 12px; border-radius: 16px;
         background: #e3f2fd; color: #1565c0; font-size: .8rem; margin-right: 6px; }
     .md-chip.rest { background: #eee; color: #616161; }
+    .md-prog { margin: .5rem 0 1rem; }
+    .md-prog .row { display: flex; justify-content: space-between; font-size: .85rem; margin-bottom: 4px; }
+    .md-prog .track { height: 8px; border-radius: 4px; background: #e0e0e0; overflow: hidden; }
+    .md-prog .fill { height: 100%; border-radius: 4px; transition: width .3s; }
+    .md-center { text-align: center; font-weight: 600; }
+    .md-day { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+    .md-day .sub { font-size: .75rem; color: #757575; letter-spacing: .06em; }
+    .md-day .title { font-weight: 600; }
+    .md-chip.done { background: #e8f5e9; color: #2e7d32; }
+    /* Bottom navigation bar */
+    .block-container { padding-bottom: 6rem; }
+    .st-key-bottomnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 999;
+        background: #fff; box-shadow: 0 -2px 8px rgba(0,0,0,.15); padding: 4px 0 6px; }
+    .st-key-bottomnav [role="radiogroup"] { display: flex; justify-content: space-around;
+        gap: 0; max-width: 720px; margin: 0 auto; }
+    .st-key-bottomnav label { flex: 1; justify-content: center; text-align: center;
+        padding: 6px 2px; margin: 0; cursor: pointer; }
+    .st-key-bottomnav label > div:first-child { display: none; }
+    .st-key-bottomnav label p { font-size: .68rem; line-height: 1.1; }
+    .st-key-bottomnav label:has(input:checked) { color: #1565c0; font-weight: 700; }
+    .st-key-bottomnav label:has(input:checked) p { color: #1565c0; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -76,37 +99,6 @@ def render_day_card(entry):
         render_workout(entry["workout"])
     else:
         st.markdown("<span class='md-chip rest'>Rest day</span> Recover and stretch.", unsafe_allow_html=True)
-
-
-def render_schedule(plan_data):
-    schedule = build_schedule(plan_data, get_start_date(plan_data))
-    today_n = current_day_number(plan_data)
-    total = len(schedule)
-
-    if today_n < 1:
-        st.info(f"Plan starts on {get_start_date(plan_data)} (Day 1).")
-        today_n = 1
-    elif today_n > total:
-        st.success("🎉 Plan complete! Pick a new plan to keep going.")
-        today_n = total
-    entry = schedule[today_n - 1]
-    title = entry["workout"]["name"] if entry["workout"] else "Rest day"
-    st.markdown(
-        f"<div class='md-hero'><div class='sub'>Today · Week {entry['week']}</div>"
-        f"<div class='day'>Day {entry['day']}</div><div class='sub'>{title}</div></div>",
-        unsafe_allow_html=True,
-    )
-    st.progress(min(today_n / total, 1.0), text=f"Day {today_n} of {total}")
-    render_day_card(entry)
-
-    st.markdown("### Full schedule")
-    weeks = max(e["week"] for e in schedule)
-    week = st.select_slider("Week", options=list(range(1, weeks + 1)), value=entry["week"])
-    for e in (x for x in schedule if x["week"] == week):
-        name = e["workout"]["name"] if e["workout"] else "Rest"
-        mark = "📍 " if e["day"] == entry["day"] else ""
-        with st.expander(f"{mark}Day {e['day']} · {e['date'].strftime('%a %b %d')} — {name}"):
-            render_day_card(e)
 
 
 # Initialize session
@@ -148,27 +140,29 @@ st.sidebar.markdown("---")
 
 # Main navigation
 nav_pages = {
-    "📊 Dashboard": "dashboard",
-    "📅 Daily Plan": "schedule",
-    "🏋️ Log Workout": "log_workout",
-    "📈 Progress": "progress",
-    "📋 Manage Plans": "plans",
-    "⚙️ Settings": "settings",
+    ":material/home: Home": "dashboard",
+    ":material/calendar_month: Plan": "schedule",
+    ":material/add_circle: Log": "log_workout",
+    ":material/show_chart: Progress": "progress",
+    ":material/list_alt: Plans": "plans",
+    ":material/settings: Settings": "settings",
 }
+page_to_label = {v: k for k, v in nav_pages.items()}
 
-# Check for navigation override
-if "nav_override" in st.session_state and st.session_state.nav_override:
-    current_page = st.session_state.nav_override
+# Programmatic navigation must set the widget state before the radio is created
+if st.session_state.get("nav_override"):
+    st.session_state.bottom_nav = page_to_label[st.session_state.nav_override]
     st.session_state.nav_override = None
-    # Determine which radio option corresponds to this page
-    for label, page_id in nav_pages.items():
-        if page_id == current_page:
-            page = label
-            break
-else:
-    page = st.sidebar.radio("Navigation", list(nav_pages.keys()))
-    # Route to pages
-    current_page = nav_pages[page]
+
+with st.container(key="bottomnav"):
+    page = st.radio(
+        "Navigation",
+        list(nav_pages.keys()),
+        key="bottom_nav",
+        horizontal=True,
+        label_visibility="collapsed",
+    )
+current_page = nav_pages[page]
 
 render_logout_button()
 
@@ -605,7 +599,7 @@ elif current_page == "schedule":
     active_plan = get_active_plan(user_id)
     if active_plan:
         st.caption(active_plan["name"])
-        render_schedule(active_plan.get("plan_data", {}))
+        render_schedule(active_plan)
     else:
         st.info("No active plan yet. Choose one to set up your daily workouts.")
         if st.button("Browse plans"):
@@ -673,13 +667,7 @@ elif current_page == "plans":
                     with col3:
                         if not plan["is_active"]:
                             if st.button("Activate", key=f"activate_{plan['id']}"):
-                                save_workout_plan(
-                                    user_id=user_id,
-                                    name=plan["name"],
-                                    description=plan["description"],
-                                    duration_weeks=plan["duration_weeks"],
-                                    plan_data=plan["plan_data"],
-                                )
+                                activate_plan(user_id, plan['id'])
                                 st.success("Plan activated!")
                                 st.rerun()
         else:

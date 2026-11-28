@@ -456,3 +456,28 @@ If you encounter issues not covered here, please open a GitHub issue with:
 2. Steps to reproduce
 3. Error messages
 4. Your environment (OS, Python version, etc.)
+
+## Login with Google / Apple
+
+Authentication uses Streamlit's built-in OIDC (`st.login`, requires `authlib`).
+Create `.streamlit/secrets.toml` (git-ignored):
+
+```toml
+[auth]
+redirect_uri = "http://localhost:8501/oauth2callback"
+cookie_secret = "a-long-random-string"
+
+[auth.google]
+client_id = "..."
+client_secret = "..."
+server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+
+[auth.apple]
+client_id = "<Services ID>"
+client_secret = "<JWT client secret generated from your Apple key>"
+server_metadata_url = "https://appleid.apple.com/.well-known/openid-configuration"
+client_kwargs = { prompt = "login", response_mode = "form_post" }
+```
+
+Only providers present in `[auth]` appear as buttons. Apple requires an HTTPS
+redirect URI and a regularly regenerated JWT client secret.

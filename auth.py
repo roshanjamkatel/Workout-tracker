@@ -1,45 +1,37 @@
-"""Authentication utilities for Apple Sign-In."""
+"""Authentication via Google / Apple using Streamlit's native OIDC (st.login)."""
 
 import streamlit as st
-from datetime import datetime, timedelta
-import json
-import os
 
-# In production, use a proper Apple OAuth integration
-# This is a simplified version that works with Streamlit sessions
+PROVIDERS = {"google": "Google", "apple": "Apple"}
 
-DEMO_MODE = os.getenv("DEMO_MODE", "true").lower() == "true"
+
+def _configured_providers():
+    try:
+        auth_cfg = st.secrets.get("auth", {})
+    except Exception:
+        return []
+    return [p for p in PROVIDERS if p in auth_cfg]
 
 
 def initialize_session():
-    """Initialize session state variables."""
-    if "user" not in st.session_state:
-        st.session_state.user = None
-    if "user_id" not in st.session_state:
-        st.session_state.user_id = None
-    if "authenticated" not in st.session_state:
-        st.session_state.authenticated = False
-    if "demo_user_id" not in st.session_state:
-        st.session_state.demo_user_id = None
+    """Initialize session state variables and sync with the OIDC login."""
+    for key, default in (("user", None), ("user_id", None), ("authenticated", False)):
+        if key not in st.session_state:
+            st.session_state[key] = default
 
+    if getattr(st.user, "is_logged_in", False) and not st.session_state.authenticated:
+        from database import get_user, update_user
 
-def demo_login(apple_id: str, email: str = None, name: str = None):
-    """Demo login for development (simulates Apple Sign-In)."""
-    from database import get_user, update_user
-
-    # Create or get user
-    user = get_user(apple_id)
-    if user:
-        if email or name:
-            update_user(user["id"], email, name)
-            user = get_user(apple_id)
-
-        st.session_state.authenticated = True
-        st.session_state.user = user
-        st.session_state.user_id = user["id"]
-        st.session_state.demo_user_id = apple_id
-        return True
-    return False
+        provider = st.user.get("iss", "oidc")
+        subject = st.user.get("sub")
+        if not subject:
+            return
+        user = get_user(f"{provider}|{subject}")
+        if user:
+            update_user(user["id"], st.user.get("email"), st.user.get("name"))
+            st.session_state.user = get_user(f"{provider}|{subject}")
+            st.session_state.user_id = user["id"]
+            st.session_state.authenticated = True
 
 
 def logout():
@@ -47,7 +39,8 @@ def logout():
     st.session_state.authenticated = False
     st.session_state.user = None
     st.session_state.user_id = None
-    st.session_state.demo_user_id = None
+    if getattr(st.user, "is_logged_in", False):
+        st.logout()
 
 
 def is_authenticated() -> bool:
@@ -70,62 +63,23 @@ def get_current_user_id() -> int:
 
 
 def render_login_page() -> bool:
-    """Render the login page. Returns True if user successfully logged in."""
-    st.set_page_config(page_title="Workout Tracker Login", layout="centered")
-
-    # Center content
-    col1, col2, col3 = st.columns([1, 1, 1])
+    """Render the login page with Google / Apple sign-in buttons."""
+    col1, col2, col3 = st.columns([1, 2, 1])
 
     with col2:
         st.markdown("## 💪 Workout Tracker")
-        st.markdown("### Login with Apple")
+        st.markdown("### Sign in")
 
-        if DEMO_MODE:
-            st.info("🔧 Demo Mode: Use test credentials below")
-
-            col_a, col_b = st.columns(2)
-            with col_a:
-                preset = st.selectbox(
-                    "Demo User",
-                    [
-                        "demo_user@example.com",
-                        "john.doe@example.com",
-                        "custom",
-                    ],
-                )
-
-            if preset == "demo_user@example.com":
-                apple_id = "001234.abcd.5678"
-                email = "demo_user@example.com"
-                name = "Demo User"
-            elif preset == "john.doe@example.com":
-                apple_id = "001234.abcd.5679"
-                email = "john.doe@example.com"
-                name = "John Doe"
-            else:
-                email = st.text_input("Email")
-                name = st.text_input("Name")
-                apple_id = st.text_input("Apple ID (or use any unique ID)")
-
-                if not apple_id:
-                    apple_id = f"custom_{email}"
-
-            if st.button("Sign In", use_container_width=True):
-                if demo_login(apple_id, email, name):
-                    st.success("✅ Logged in successfully!")
-                    st.rerun()
-                else:
-                    st.error("Login failed. Please try again.")
-
+        providers = _configured_providers()
+        if providers:
+            for p in providers:
+                if st.button(f"Continue with {PROVIDERS[p]}", key=f"login_{p}", use_container_width=True):
+                    st.login(p)
         else:
-            # Real Apple OAuth would be integrated here
             st.warning(
-                """
-                **Sign in with Apple Integration Required**
-                
-                This app requires proper Apple OAuth setup.
-                See documentation for setup instructions.
-                """
+                "No login provider configured. Add `[auth]` settings for "
+                "`google` and/or `apple` to `.streamlit/secrets.toml` "
+                "(see DEPLOYMENT.md)."
             )
 
         st.markdown("---")

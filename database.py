@@ -83,8 +83,49 @@ def init_db():
     """
     )
 
+    # Per-exercise check-offs for a plan's daily workouts
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS plan_checkins (
+            plan_id INTEGER NOT NULL,
+            day_number INTEGER NOT NULL,
+            exercise_idx INTEGER NOT NULL,
+            completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (plan_id, day_number, exercise_idx),
+            FOREIGN KEY (plan_id) REFERENCES workout_plans(id)
+        )
+    """
+    )
+
     conn.commit()
     conn.close()
+
+
+def set_exercise_done(plan_id: int, day_number: int, exercise_idx: int, done: bool):
+    """Check or uncheck an exercise for a plan day."""
+    conn = sqlite3.connect(DB_PATH)
+    if done:
+        conn.execute(
+            "INSERT OR IGNORE INTO plan_checkins (plan_id, day_number, exercise_idx) VALUES (?, ?, ?)",
+            (plan_id, day_number, exercise_idx),
+        )
+    else:
+        conn.execute(
+            "DELETE FROM plan_checkins WHERE plan_id = ? AND day_number = ? AND exercise_idx = ?",
+            (plan_id, day_number, exercise_idx),
+        )
+    conn.commit()
+    conn.close()
+
+
+def get_checkins(plan_id: int) -> set:
+    """Return the set of (day_number, exercise_idx) completed for a plan."""
+    conn = sqlite3.connect(DB_PATH)
+    rows = conn.execute(
+        "SELECT day_number, exercise_idx FROM plan_checkins WHERE plan_id = ?", (plan_id,)
+    ).fetchall()
+    conn.close()
+    return {(d, i) for d, i in rows}
 
 
 def get_user(apple_id: str) -> Optional[Dict]:
@@ -154,6 +195,15 @@ def save_workout_plan(
     conn.close()
 
     return plan_id
+
+
+def activate_plan(user_id: int, plan_id: int):
+    """Make an existing plan active without duplicating it (keeps check-offs)."""
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute("UPDATE workout_plans SET is_active = 0 WHERE user_id = ?", (user_id,))
+    conn.execute("UPDATE workout_plans SET is_active = 1 WHERE id = ? AND user_id = ?", (plan_id, user_id))
+    conn.commit()
+    conn.close()
 
 
 def get_active_plan(user_id: int) -> Optional[Dict]:

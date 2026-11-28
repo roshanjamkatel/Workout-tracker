@@ -18,14 +18,96 @@ from database import (
 )
 from auth import initialize_session, render_login_page, is_authenticated, get_current_user, get_current_user_id, render_logout_button, logout
 from workout_plans import SAMPLE_PLANS
+from plan_schedule import build_schedule, current_day_number, get_start_date
 
 # Configure page
 st.set_page_config(
     page_title="Workout Tracker",
     page_icon="💪",
-    layout="wide",
-    initial_sidebar_state="expanded",
+    layout="centered",
+    initial_sidebar_state="collapsed",
 )
+
+
+# Mobile-first Material Design styling
+st.markdown(
+    """
+    <style>
+    .block-container { padding: 1rem 0.75rem 4rem; max-width: 720px; }
+    @media (min-width: 768px) { .block-container { padding: 2rem 1.5rem; } }
+    div[data-testid="stVerticalBlockBorderWrapper"] {
+        border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.2), 0 1px 2px rgba(0,0,0,.14);
+        border: none;
+    }
+    .stButton > button, .stFormSubmitButton > button {
+        border-radius: 24px; min-height: 48px; font-weight: 600;
+        text-transform: uppercase; letter-spacing: .04em;
+    }
+    .md-hero { background: linear-gradient(135deg,#1565c0,#42a5f5); color: #fff;
+        border-radius: 16px; padding: 1.25rem; margin-bottom: 1rem;
+        box-shadow: 0 4px 8px rgba(0,0,0,.25); }
+    .md-hero .day { font-size: 2.2rem; font-weight: 700; line-height: 1.1; }
+    .md-hero .sub { opacity: .9; font-size: .95rem; }
+    .md-chip { display: inline-block; padding: 2px 12px; border-radius: 16px;
+        background: #e3f2fd; color: #1565c0; font-size: .8rem; margin-right: 6px; }
+    .md-chip.rest { background: #eee; color: #616161; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+def render_workout(workout):
+    st.markdown(f"#### {workout.get('name', 'Workout')}")
+    for ex in workout.get("exercises", []):
+        with st.container(border=True):
+            st.markdown(f"**{ex['name']}**")
+            st.markdown(
+                f"<span class='md-chip'>{ex.get('sets', '-')} sets</span>"
+                f"<span class='md-chip'>{ex.get('reps', '-')} reps</span>"
+                f"<span class='md-chip'>rest {ex.get('rest', '90 sec')}</span>",
+                unsafe_allow_html=True,
+            )
+            if ex.get("notes"):
+                st.caption(f"💡 {ex['notes']}")
+
+
+def render_day_card(entry):
+    if entry["workout"]:
+        render_workout(entry["workout"])
+    else:
+        st.markdown("<span class='md-chip rest'>Rest day</span> Recover and stretch.", unsafe_allow_html=True)
+
+
+def render_schedule(plan_data):
+    schedule = build_schedule(plan_data, get_start_date(plan_data))
+    today_n = current_day_number(plan_data)
+    total = len(schedule)
+
+    if today_n < 1:
+        st.info(f"Plan starts on {get_start_date(plan_data)} (Day 1).")
+        today_n = 1
+    elif today_n > total:
+        st.success("🎉 Plan complete! Pick a new plan to keep going.")
+        today_n = total
+    entry = schedule[today_n - 1]
+    title = entry["workout"]["name"] if entry["workout"] else "Rest day"
+    st.markdown(
+        f"<div class='md-hero'><div class='sub'>Today · Week {entry['week']}</div>"
+        f"<div class='day'>Day {entry['day']}</div><div class='sub'>{title}</div></div>",
+        unsafe_allow_html=True,
+    )
+    st.progress(min(today_n / total, 1.0), text=f"Day {today_n} of {total}")
+    render_day_card(entry)
+
+    st.markdown("### Full schedule")
+    weeks = max(e["week"] for e in schedule)
+    week = st.select_slider("Week", options=list(range(1, weeks + 1)), value=entry["week"])
+    for e in (x for x in schedule if x["week"] == week):
+        name = e["workout"]["name"] if e["workout"] else "Rest"
+        mark = "📍 " if e["day"] == entry["day"] else ""
+        with st.expander(f"{mark}Day {e['day']} · {e['date'].strftime('%a %b %d')} — {name}"):
+            render_day_card(e)
+
 
 # Initialize session
 initialize_session()
@@ -67,6 +149,7 @@ st.sidebar.markdown("---")
 # Main navigation
 nav_pages = {
     "📊 Dashboard": "dashboard",
+    "📅 Daily Plan": "schedule",
     "🏋️ Log Workout": "log_workout",
     "📈 Progress": "progress",
     "📋 Manage Plans": "plans",
@@ -265,38 +348,14 @@ elif current_page == "log_workout":
                 )
                 st.balloons()
 
-    # Quick reference - show today's recommended exercises if plan exists
     if active_plan:
         st.markdown("---")
-        st.markdown("### 📋 Today's Recommended Exercises")
-
-        # Determine which day based on when plan was started
+        st.markdown("### 📋 Today's Workout")
         plan_data = active_plan.get("plan_data", {})
-
-        if "weeks" in plan_data:
-            # Show Week 1 exercises as example
-            week_1 = plan_data["weeks"].get("weeks_1_7", {})
-            days = week_1.get("days", {})
-
-            # Create tabs for each day
-            if days:
-                day_tabs = st.tabs([d.replace("day_", "Day ").replace("_", " ").title() for d in days.keys()])
-
-                for tab, (day_key, day_data) in zip(day_tabs, days.items()):
-                    with tab:
-                        st.markdown(f"#### {day_data.get('name', 'Workout')}")
-                        for ex in day_data.get("exercises", []):
-                            with st.container(border=True):
-                                st.markdown(f"**{ex['name']}**")
-                                col1, col2, col3 = st.columns(3)
-                                with col1:
-                                    st.markdown(f"Sets: {ex.get('sets', 'N/A')}")
-                                with col2:
-                                    st.markdown(f"Reps: {ex.get('reps', 'N/A')}")
-                                with col3:
-                                    st.markdown(f"Rest: {ex.get('rest', '90 sec')}")
-                                if ex.get("notes"):
-                                    st.markdown(f"💡 {ex['notes']}")
+        sched = build_schedule(plan_data, get_start_date(plan_data))
+        n = min(max(current_day_number(plan_data), 1), len(sched))
+        st.caption(f"Day {n}")
+        render_day_card(sched[n - 1])
 
 
 # ============================================================================
@@ -539,6 +598,22 @@ elif current_page == "progress":
 
 
 # ============================================================================
+# DAILY PLAN PAGE
+# ============================================================================
+elif current_page == "schedule":
+    st.title("📅 Daily Plan")
+    active_plan = get_active_plan(user_id)
+    if active_plan:
+        st.caption(active_plan["name"])
+        render_schedule(active_plan.get("plan_data", {}))
+    else:
+        st.info("No active plan yet. Choose one to set up your daily workouts.")
+        if st.button("Browse plans"):
+            st.session_state.nav_override = "plans"
+            st.rerun()
+
+
+# ============================================================================
 # MANAGE PLANS PAGE
 # ============================================================================
 elif current_page == "plans":
@@ -548,37 +623,28 @@ elif current_page == "plans":
 
     with tab1:
         st.markdown("### Available Sample Plans")
+        start_date = st.date_input("Day 1 starts on", value=datetime.now().date())
 
         for plan_key, plan_data in SAMPLE_PLANS.items():
             with st.container(border=True):
-                col1, col2 = st.columns([3, 1])
+                st.markdown(f"#### {plan_data['name']}")
+                st.markdown(f"**Duration:** {plan_data['duration_weeks']} weeks")
+                st.markdown(f"**Description:** {plan_data['description']}")
 
-                with col1:
-                    st.markdown(f"#### {plan_data['name']}")
-                    st.markdown(f"**Duration:** {plan_data['duration_weeks']} weeks")
-                    st.markdown(f"**Description:** {plan_data['description']}")
+                if "weeks" in plan_data:
+                    first_phase = next(iter(plan_data["weeks"].values()))
+                    st.markdown(f"**Starting focus:** {first_phase.get('focus', 'N/A')}")
 
-                    # Show first week overview
-                    if "weeks" in plan_data:
-                        weeks = plan_data["weeks"]
-                        first_phase_key = list(weeks.keys())[0]
-                        first_phase = weeks[first_phase_key]
-
-                        st.markdown(f"**Week 1-7 Focus:** {first_phase.get('focus', 'N/A')}")
-
-                with col2:
-                    if st.button(
-                        "Select Plan", key=f"select_{plan_key}", use_container_width=True
-                    ):
-                        plan_id = save_workout_plan(
-                            user_id=user_id,
-                            name=plan_data["name"],
-                            description=plan_data["description"],
-                            duration_weeks=plan_data["duration_weeks"],
-                            plan_data=plan_data,
-                        )
-                        st.success(f"✅ Plan selected! ID: {plan_id}")
-                        st.rerun()
+                if st.button("Select Plan", key=f"select_{plan_key}", use_container_width=True):
+                    save_workout_plan(
+                        user_id=user_id,
+                        name=plan_data["name"],
+                        description=plan_data["description"],
+                        duration_weeks=plan_data["duration_weeks"],
+                        plan_data={**plan_data, "start_date": str(start_date)},
+                    )
+                    st.session_state.nav_override = "schedule"
+                    st.rerun()
 
     with tab2:
         st.markdown("### My Workout Plans")

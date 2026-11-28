@@ -1,4 +1,4 @@
-"""Simple two-user (Roshan / Anuja / Anish) login."""
+"""Simple fixed-user (Roshan / Anuja / Anish) login."""
 
 import streamlit as st
 

@@ -1,8 +1,8 @@
-"""Simple two-user (Roshan / Anuja) login."""
+"""Simple two-user (Roshan / Anuja / Anish) login."""
 
 import streamlit as st
 
-USERS = ["Roshan", "Anuja"]
+USERS = ["Roshan", "Anuja", "Anish"]
 
 
 def initialize_session():
